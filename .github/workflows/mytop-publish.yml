@@ -1,15 +1,13 @@
 name: Publish patched Compose Native (mytop)
 
-# Our patched build of compose-native's desktop-native closure for linuxX64, linuxArm64 and mingwX64.
+# Our patched build of compose-native's desktop-native closure for Linux, Windows and macOS.
 # It publishes nothing to Maven Central and nothing under anyone's coordinates: the version carries our
 # own suffix (MYTOP_VERSION, such as 1.13.0-beta01-mytop.1), and the result is one Maven repository
 # (a tar.gz) attached to a GitHub release of this fork, which a Gradle build adds as a file repository
 # after checking its sha256. A release is never overwritten: a version already released is skipped.
 #
-# The three native shards are the ones of publish-compose-native-central.yml, unchanged. Only the
-# assembly differs: the platforms of the other shards (Android, JS, JVM, iOS, macOS) are not built, the
-# roots are generated from the platforms that were (--all-platforms reads what is in the repository), and
-# nothing is signed or uploaded to Central.
+# Android, JS, JVM and iOS binaries are outside this release. The aggregate roots are generated from
+# the desktop binaries present in the merged repository. Nothing is signed or uploaded to Central.
 #
 # It also runs when mytop-sync.yml calls it (workflow_call) on a sync branch: then `ref` is the branch to
 # build, and no release is made (only a push to mytop releases).
@@ -206,11 +204,48 @@ jobs:
           if-no-files-found: error
           retention-days: 5
 
+  macos:
+    name: Build macOS arm64 and x64
+    needs: prepare
+    runs-on: macos-15
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: corretto
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Publish macOS targets to an isolated repository
+        env:
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+          COMPOSE_NATIVE_GROUP_PREFIX: dev.brahmkshatriya
+        run: |
+          set -euo pipefail
+          export MAVEN_LOCAL_REPOSITORY="$GITHUB_WORKSPACE/release/maven-local"
+          bash scripts/publish-macos-to-maven-local.sh "$RELEASE_VERSION"
+      - name: Export macOS platform publications
+        run: |
+          set -euo pipefail
+          cd release/maven-local
+          mkdir -p ../export
+          # Keep the shared roots from the Linux x64 job. Assembly adds both macOS variants.
+          find dev/brahmkshatriya -type d \( -name '*-macosarm64' -o -name '*-macosx64' \) +            -exec rsync -aR '{}' ../export/ \;
+      - uses: actions/upload-artifact@v4
+        with:
+          name: compose-native-repo-macos-${{ needs.prepare.outputs.version }}
+          path: release/export
+          if-no-files-found: error
+          retention-days: 5
+
   assemble:
     name: Assemble the Maven repository
     needs:
       - prepare
       - native
+      - macos
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -289,7 +324,7 @@ jobs:
             publishToMavenLocal
 
 
-      - name: Check the repository has what a Linux and Windows consumer resolves
+      - name: Check the repository has all desktop Native targets
         shell: bash
         env:
           RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
@@ -300,10 +335,10 @@ jobs:
           test -z "$leaked" || { echo "A SNAPSHOT directory leaked into the repository: $leaked" >&2; exit 1; }
           leaked="$(find "$group_root" -type f \( -name '*.module' -o -name '*.pom' \) -exec grep -Il 'SNAPSHOT' {} + | head -n 1 || true)"
           test -z "$leaked" || { echo "A SNAPSHOT dependency leaked into the metadata: $leaked" >&2; exit 1; }
-          for module in ui-linuxx64 ui-linuxarm64 ui-mingwx64; do
+          for module in ui-linuxx64 ui-linuxarm64 ui-mingwx64 ui-macosarm64 ui-macosx64; do
             test -d "$group_root/compose/ui/$module/$RELEASE_VERSION"
           done
-          for suffix in linuxx64 linuxarm64 mingwx64; do
+          for suffix in linuxx64 linuxarm64 mingwx64 macosarm64 macosx64; do
             found="$(find "$group_root/compose/desktop" -path "*desktop-native*$suffix/$RELEASE_VERSION/*.module" -print -quit)"
             test -n "$found" || { echo "No desktop-native $suffix publication" >&2; exit 1; }
           done
@@ -312,7 +347,7 @@ jobs:
           jq -e '.variants[] | select(.name == "metadataApiElements")' "$desktop_root" >/dev/null
           targets="$(jq -r '.variants[].attributes["org.jetbrains.kotlin.native.target"] // empty' \
             "$group_root/compose/ui/ui/$RELEASE_VERSION/ui-$RELEASE_VERSION.module" | sort -u)"
-          test "$targets" = $'linux_arm64\nlinux_x64\nmingw_x64'
+          test "$targets" = $'linux_arm64\nlinux_x64\nmacos_arm64\nmacos_x64\nmingw_x64'
           found="$(find "$group_root" -name "compose-gradle-plugin-$RELEASE_VERSION.jar" -print -quit)"
           test -n "$found" || { echo "The Gradle plugin was not published" >&2; exit 1; }
 
