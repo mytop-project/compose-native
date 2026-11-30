@@ -232,7 +232,8 @@ jobs:
           cd release/maven-local
           mkdir -p ../export
           # Keep the shared roots from the Linux x64 job. Assembly adds both macOS variants.
-          find dev/brahmkshatriya -type d \( -name '*-macosarm64' -o -name '*-macosx64' \) +            -exec rsync -aR '{}' ../export/ \;
+          find dev/brahmkshatriya -type d \( -name '*-macosarm64' -o -name '*-macosx64' \) \
+            -exec rsync -aR '{}' ../export/ \;
       - uses: actions/upload-artifact@v4
         with:
           name: compose-native-repo-macos-${{ needs.prepare.outputs.version }}
