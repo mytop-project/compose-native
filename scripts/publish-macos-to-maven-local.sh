@@ -75,6 +75,11 @@ for compose_platform in MacosX64 MacosArm64; do
         :mpp:publishComposeMacosToMavenLocal
 done
 
+if [[ "${COMPOSE_NATIVE_MACOS_TARGETS_ONLY:-0}" == "1" ]]; then
+    echo "macOS Compose target publications are available in $maven_repository"
+    exit 0
+fi
+
 shared_metadata="$(mktemp -d "${TMPDIR:-/tmp}/compose-native-shared-metadata.XXXXXX")"
 trap 'rm -f "$resolution_init"; rm -rf "$shared_metadata"' EXIT
 "$compose_root/gradlew" \

@@ -222,6 +222,7 @@ jobs:
         env:
           RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
           COMPOSE_NATIVE_GROUP_PREFIX: dev.brahmkshatriya
+          COMPOSE_NATIVE_MACOS_TARGETS_ONLY: '1'
         run: |
           set -euo pipefail
           export MAVEN_LOCAL_REPOSITORY="$GITHUB_WORKSPACE/release/maven-local"
