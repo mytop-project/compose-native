@@ -343,6 +343,14 @@ jobs:
             found="$(find "$group_root/compose/desktop" -path "*desktop-native*$suffix/$RELEASE_VERSION/*.module" -print -quit)"
             test -n "$found" || { echo "No desktop-native $suffix publication" >&2; exit 1; }
           done
+          for suffix in macosarm64 macosx64; do
+            module="desktop-native-$suffix"
+            publication="$group_root/compose/desktop/$module/$RELEASE_VERSION"
+            for extension in module pom klib; do
+              file="$publication/$module-$RELEASE_VERSION.$extension"
+              test -s "$file" || { echo "Missing macOS publication file: $file" >&2; exit 1; }
+            done
+          done
           desktop_root="$group_root/compose/desktop/desktop-native/$RELEASE_VERSION/desktop-native-$RELEASE_VERSION.module"
           test -s "$desktop_root"
           jq -e '.variants[] | select(.name == "metadataApiElements")' "$desktop_root" >/dev/null
